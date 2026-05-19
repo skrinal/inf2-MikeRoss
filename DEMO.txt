@@ -1,0 +1,268 @@
+
+
+--- 1. STARTUP ---
+When the program starts it lists all databases in the data/ folder.
+If this is a fresh run you will see "No databases found."
+
+
+--- 2. CREATE A DATABASE ---
+
+CREATE DATABASE school
+
+SHOW DATABASES
+
+
+--- 3. SWITCH TO THE DATABASE ---
+
+USE school
+
+(Notice: shows how many tables and rows are in the database)
+
+
+--- 4. CREATE TABLES ---
+
+CREATE TABLE students (id INT PRIMARY KEY, name VARCHAR(100) NOT NULL, age INT, city VARCHAR(50))
+
+CREATE TABLE courses (id INT PRIMARY KEY, title VARCHAR(100) NOT NULL, credits INT NOT NULL)
+
+
+SHOW TABLES
+
+(Notice: shows table name + row count column)
+
+
+--- 5. DESCRIBE A TABLE - see the schema ---
+
+DESCRIBE students
+
+DESCRIBE courses
+
+
+--- 6. SHOW CREATE TABLE - the SQL that would recreate the table ---
+
+SHOW CREATE TABLE students
+
+
+--- 7. INSERT - positional (all columns in order) ---
+
+INSERT INTO students VALUES (1, 'Alice', 22, 'Prague')
+INSERT INTO students VALUES (2, 'Bob', 19, 'Brno')
+INSERT INTO students VALUES (3, 'Carol', 25, 'Prague')
+INSERT INTO students VALUES (4, 'Dan', 17, 'Ostrava')
+
+INSERT INTO courses VALUES (1, 'Mathematics', 6)
+INSERT INTO courses VALUES (2, 'Databases', 4)
+INSERT INTO courses VALUES (3, 'Physics', 5)
+
+
+--- 8. INSERT - named columns (any order, skip nullable columns) ---
+
+INSERT INTO students (name, id) VALUES ('Eve', 5)
+
+(Eve has no age and no city - they will be NULL)
+
+
+--- 9. SELECT ALL ---
+
+SELECT * FROM students
+
+SELECT * FROM courses
+
+
+--- 10. SELECT specific columns ---
+
+SELECT id, name FROM students
+
+SELECT title, credits FROM courses
+
+
+--- 11. WHERE - basic operators ---
+
+SELECT * FROM students WHERE age = 22
+
+SELECT * FROM students WHERE age > 18
+
+SELECT * FROM students WHERE age <= 19
+
+SELECT * FROM students WHERE city = 'Prague'
+
+SELECT * FROM students WHERE city != 'Prague'
+
+
+--- 12. WHERE - IS NULL and IS NOT NULL ---
+
+SELECT * FROM students WHERE age IS NULL
+
+SELECT * FROM students WHERE age IS NOT NULL
+
+
+--- 13. ORDER BY and LIMIT ---
+
+SELECT * FROM students ORDER BY age ASC
+
+SELECT * FROM students ORDER BY age DESC
+
+SELECT * FROM students ORDER BY name ASC
+
+SELECT * FROM students LIMIT 3
+
+SELECT * FROM students ORDER BY age DESC LIMIT 2
+
+
+--- 14. COUNT(*) ---
+
+SELECT COUNT(*) FROM students
+
+SELECT COUNT(*) FROM students WHERE age > 18
+
+SELECT COUNT(*) FROM students WHERE city = 'Prague'
+
+
+--- 15. UPDATE ---
+
+UPDATE students SET city = 'Brno' WHERE id = 3
+
+SELECT * FROM students WHERE id = 3
+
+(Carol now lives in Brno)
+
+UPDATE students SET age = 20 WHERE age IS NULL
+
+SELECT * FROM students WHERE id = 5
+
+(Eve now has age 20)
+
+
+--- 16. DELETE ---
+
+DELETE FROM students WHERE age < 18
+
+SELECT * FROM students
+
+(Dan is gone - he was 17)
+
+
+--- 17. INDEXES ---
+
+CREATE INDEX idx_city ON students (city)
+
+SHOW INDEXES FROM students
+
+(The index is now built on the city column)
+
+SELECT * FROM students WHERE city = 'Prague'
+
+(This lookup now uses the index instead of scanning every row)
+
+SELECT * FROM students WHERE city = 'Brno'
+
+DROP INDEX idx_city ON students
+
+SHOW INDEXES FROM students
+
+(Empty - index was dropped)
+
+
+--- 18. IF NOT EXISTS and IF EXISTS (no errors on repeat commands) ---
+
+CREATE TABLE IF NOT EXISTS students (id INT)
+
+(Already exists - skipped without error)
+
+DROP TABLE IF EXISTS ghost_table
+
+(Does not exist - skipped without error)
+
+
+--- 19. PERSISTENCE - data survives restart ---
+Type: exit
+Then start the program again.
+Then type:
+
+USE school
+SELECT * FROM students
+
+(All data is still there - saved in data/school/ as .tbl files)
+
+SHOW INDEXES FROM students
+
+(Indexes are also restored from .idx files)
+
+
+--- 20. MULTIPLE INSERTS IN ONE STATEMENT ---
+
+CREATE TABLE IF NOT EXISTS log (id INT PRIMARY KEY, msg VARCHAR(200))
+
+INSERT INTO log VALUES (1, 'first'), (2, 'second'), (3, 'third')
+
+SELECT * FROM log
+
+
+--- 21. TRANSACTIONS ---
+
+(Changes inside a transaction are not saved to disk until you COMMIT.
+ If you ROLLBACK, everything inside the transaction is undone.)
+
+BEGIN
+
+INSERT INTO students VALUES (99, 'TestUser', 30, 'Brno')
+
+SELECT * FROM students WHERE id = 99
+
+(Row exists in memory during the transaction)
+
+ROLLBACK
+
+SELECT * FROM students WHERE id = 99
+
+(Gone - rollback undid the insert)
+
+
+Now with COMMIT:
+
+BEGIN
+
+INSERT INTO students VALUES (99, 'TestUser', 30, 'Brno')
+
+COMMIT
+
+SELECT * FROM students WHERE id = 99
+
+(Row is still there and saved to disk)
+
+DELETE FROM students WHERE id = 99
+
+
+--- 22. CRASH RECOVERY ---
+
+(If the program crashes or is killed during a transaction,
+ the next time you run USE on that database it detects the leftover
+ .txn/ snapshot and automatically rolls back to the pre-crash state.
+ You will see a warning line in the USE output.)
+
+BEGIN
+
+INSERT INTO students VALUES (100, 'Ghost', 99, 'Nowhere')
+
+(Now close the terminal / kill the process without typing COMMIT or ROLLBACK)
+(Start the program again and type:)
+
+USE school
+
+(You will see: "Warning: uncommitted transaction detected and rolled back.")
+
+SELECT * FROM students WHERE id = 100
+
+(Ghost is gone - crash recovery restored the snapshot automatically)
+
+
+--- 23. CLEANUP (optional - only if you want to reset) ---
+
+DROP TABLE log
+
+DROP DATABASE school
+
+SHOW DATABASES
+
+
+

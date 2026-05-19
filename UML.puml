@@ -1,0 +1,294 @@
+@startuml inf2-MikeRoss
+
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageStyle rectangle
+hide empty members
+
+' =========================================================
+'  INTERFACES
+' =========================================================
+package "interfaces" {
+    interface DbElement {
+        + serialize() : byte[]
+    }
+
+    interface DataType {
+        + validate(val : Object) : boolean
+        + parse(raw : String) : Object
+        + typeName() : String
+    }
+}
+
+' =========================================================
+'  TYPES  (all implement DataType — methods repeated below)
+' =========================================================
+package "types" {
+    class IntegerType {
+        + validate(val : Object) : boolean
+        + parse(raw : String) : Object
+        + typeName() : String
+    }
+
+    class StringType {
+        - maxLength : int
+        + validate(val : Object) : boolean
+        + parse(raw : String) : Object
+        + typeName() : String
+    }
+
+    class BooleanType {
+        + validate(val : Object) : boolean
+        + parse(raw : String) : Object
+        + typeName() : String
+    }
+
+    class DoubleType {
+        + validate(val : Object) : boolean
+        + parse(raw : String) : Object
+        + typeName() : String
+    }
+
+    class DataTypeRegistry {
+        + {static} fromTypeName(name : String) : DataType
+    }
+}
+
+DataType <|.. IntegerType
+DataType <|.. StringType
+DataType <|.. BooleanType
+DataType <|.. DoubleType
+DataTypeRegistry ..> DataType : creates
+
+' =========================================================
+'  MODEL — rows and columns
+' =========================================================
+package "model.row" {
+    abstract class Row {
+        - values : Map<String,Object>
+        - rowId  : UUID
+        + getValue(col : String) : Object
+        + toMap() : Map<String,Object>
+        + getRowId() : UUID
+        + serialize() : byte[]
+    }
+
+    class MutableRow {
+        + setValue(col : String, value : Object) : void
+        + serialize() : byte[]
+    }
+
+    class Column {
+        - name : String
+        - nullable : boolean
+        - isPrimaryKey : boolean
+        + validate(val : Object) : boolean
+        + parse(raw : String) : Object
+        + getName() : String
+        + getType() : DataType
+        + serialize() : byte[]
+        + {static} fromString(s : String) : Column
+    }
+
+    class Index {
+        - columnName : String
+        + lookUp(value : Object) : List<Row>
+        + add(row : Row) : void
+        + remove(row : Row) : void
+        + rebuild(rows : List) : void
+    }
+}
+
+Row <|-- MutableRow
+DbElement <|.. Row
+DbElement <|.. Column
+Column o--> DataType
+Index o--> Row
+
+' =========================================================
+'  MODEL — results & responses (sealed hierarchies)
+' =========================================================
+package "model.result" {
+    interface QueryResult <<sealed>>
+
+    class TableResult <<record>> {
+        + columns() : List<String>
+        + rows() : List<List<Object>>
+    }
+
+    class UpdateResult <<record>> {
+        + affectedRows() : int
+        + message() : String
+    }
+}
+
+QueryResult <|.. TableResult
+QueryResult <|.. UpdateResult
+
+package "model.response" {
+    interface CommandResponse <<sealed>> {
+        + activeDbName() : String
+    }
+
+    class TableResponse <<record>> {
+        + result() : TableResult
+        + activeDbName() : String
+    }
+
+    class MessageResponse <<record>> {
+        + message() : String
+        + activeDbName() : String
+    }
+
+    class ErrorResponse <<record>> {
+        + message() : String
+        + activeDbName() : String
+    }
+}
+
+CommandResponse <|.. TableResponse
+CommandResponse <|.. MessageResponse
+CommandResponse <|.. ErrorResponse
+TableResponse o--> TableResult
+
+' =========================================================
+'  STORAGE
+' =========================================================
+package "storage" {
+    class Database {
+        - dbName : String
+        + createTable(name, scheme) : void
+        + getTable(name) : Table
+        + dropTable(name) : void
+        + renameTable(old, new) : void
+        + getTableNames() : List<String>
+        + loadTable(table) : void
+    }
+
+    class "Table<T extends Row>" as Table {
+        - name : String
+        + insert(row : T) : void
+        + selectAll() : List<T>
+        + selectWhere(p) : List<T>
+        + updateWhere(p, col, val) : int
+        + deleteWhere(p) : int
+        + truncate() : int
+        + createIndex(name, col) : void
+        + dropIndex(name) : void
+        + getScheme() : List<Column>
+    }
+
+    class TablePersistence {
+        + {static} save(table, path) : void
+        + {static} load(path) : Table
+    }
+
+    class DatabaseManager {
+        - rootPath : Path
+        - activeDb : Database
+        - engine : QueryEngine
+        + execute(query, input, parser) : CommandResponse
+        + createDatabase(name) : void
+        + dropDatabase(name) : void
+        + listDatabases() : List<String>
+    }
+}
+
+Database "1" o--> "*" Table
+Table "1" o--> "*" Column
+Table "1" o--> "*" Index
+Table ..> MutableRow
+DatabaseManager "1" o--> "*" Database
+DatabaseManager --> QueryEngine
+DatabaseManager ..> TablePersistence
+DatabaseManager ..> CommandResponse : produces
+TablePersistence ..> Table
+
+' =========================================================
+'  ENGINE
+' =========================================================
+package "engine" {
+    class SqlParser {
+        + parse(sql : String) : ParsedQuery
+    }
+
+    class ParsedQuery {
+        - command : String
+        - tableName : String
+        + getCommand() : String
+        + getTableName() : String
+        + getColumns() : List<String>
+        + getColumnDefs() : List<Column>
+        + getValues() : List<List<String>>
+        + getWhereColumn() : String
+        + getWhereOperator() : String
+        + getWhereValue() : String
+    }
+
+    class Token <<record>> {
+        + type() : Type
+        + value() : String
+    }
+    enum "Token.Type" as TokenType {
+        KEYWORD
+        IDENTIFIER
+        VALUE
+        WILDCARD
+        COMMA
+        EQUALS
+        NEQ
+        LT
+        GT
+        LTE
+        GTE
+        LPAREN
+        RPAREN
+        UNKNOWN
+    }
+
+    class QueryEngine {
+        - db : Database
+        - parser : SqlParser
+        + execute(sql : String) : QueryResult
+    }
+}
+
+SqlParser ..> Token : produces
+SqlParser ..> ParsedQuery : produces
+Token --> TokenType
+QueryEngine --> Database
+QueryEngine --> SqlParser
+QueryEngine ..> ParsedQuery
+QueryEngine ..> QueryResult : produces
+
+' =========================================================
+'  UI
+' =========================================================
+package "ui" {
+    class OutputFormatter {
+        + print(response : CommandResponse) : void
+    }
+}
+
+OutputFormatter ..> CommandResponse
+
+' =========================================================
+'  EXCEPTIONS
+' =========================================================
+package "exceptions" {
+    class SqlSyntaxException
+    class TableNotFoundException
+}
+
+RuntimeException <|-- SqlSyntaxException
+RuntimeException <|-- TableNotFoundException
+
+' =========================================================
+'  ENTRY POINT
+' =========================================================
+class Main
+Main --> SqlParser
+Main --> DatabaseManager
+Main --> OutputFormatter
+
+@enduml
